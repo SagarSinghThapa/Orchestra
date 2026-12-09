@@ -59,6 +59,8 @@ async def execute_developer_task(
         response = await developer_service.execute_task(
             project_id=project.id,
             request=request,
+            user_id=current_user.id,
+            user_role=str(current_user.role),
         )
         return response
     except HTTPException:

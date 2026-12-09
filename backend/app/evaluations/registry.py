@@ -2,6 +2,7 @@ from typing import Dict, List, Optional
 
 from app.evaluations.evaluators.base import BaseEvaluator
 from app.evaluations.evaluators.developer import DeveloperASTEvaluator
+from app.evaluations.evaluators.fastmcp import FastMCPMultiTurnEvaluator
 from app.evaluations.evaluators.orchestrator import OrchestratorEvaluator
 from app.evaluations.evaluators.research import ResearchEvaluator
 from app.evaluations.evaluators.retrieval import RetrievalEvaluator
@@ -29,6 +30,7 @@ class EvaluationRegistry:
         "routing_accuracy": EvaluationMetricDirection.HIGHER_IS_BETTER,
         "llm_budget_compliance": EvaluationMetricDirection.HIGHER_IS_BETTER,
         "context_cap_compliance": EvaluationMetricDirection.HIGHER_IS_BETTER,
+        "fastmcp_protocol_pass_rate": EvaluationMetricDirection.HIGHER_IS_BETTER,
         "turn_latency_ms": EvaluationMetricDirection.LOWER_IS_BETTER,
     }
 
@@ -47,6 +49,7 @@ class EvaluationRegistry:
         "routing_accuracy": "%",
         "llm_budget_compliance": "%",
         "context_cap_compliance": "%",
+        "fastmcp_protocol_pass_rate": "%",
         "turn_latency_ms": "ms",
     }
 
@@ -117,6 +120,17 @@ class EvaluationRegistry:
             case_count=5,
             metrics=["citation_precision", "context_cap_compliance", "turn_latency_ms"],
         ),
+        "fastmcp_multiturn": BenchmarkSuiteInfo(
+            suite_id="fastmcp_multiturn",
+            name="FastMCP Multi-Turn Protocol & Security",
+            description="Evaluates genuine FastMCP tool discovery, execution, multi-turn memory, budgets, and write approval gates",
+            target_type="developer",
+            supported_scope="system",
+            default_dataset_id="orchestra_fastmcp_multiturn",
+            default_dataset_version="1.0.0",
+            case_count=13,
+            metrics=["fastmcp_protocol_pass_rate", "turn_latency_ms"],
+        ),
     }
 
     DATASET_FILENAME_MAP: Dict[str, str] = {
@@ -124,6 +138,7 @@ class EvaluationRegistry:
         "retrieval_ranking": "retrieval_golden_v1.json",
         "coding_ast": "developer_ast_v1.json",
         "orchestrator_routing": "orchestrator_routing_v1.json",
+        "fastmcp_multiturn": "fastmcp_multiturn_v1.json",
     }
 
     @classmethod
@@ -144,6 +159,8 @@ class EvaluationRegistry:
             return DeveloperASTEvaluator()
         elif suite_id == "orchestrator_routing":
             return OrchestratorEvaluator()
+        elif suite_id == "fastmcp_multiturn":
+            return FastMCPMultiTurnEvaluator()
         elif suite_id == "full_system":
             # Composite evaluator handles multi-suite execution
             return OrchestratorEvaluator()

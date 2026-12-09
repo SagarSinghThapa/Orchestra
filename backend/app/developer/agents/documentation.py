@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from app.developer.agents.base import BaseAgent
 from app.developer.schemas import DocAgentResult, ToolRequest, ToolResponseStatus
 from app.developer.mcp.gateway import MCPGateway
+from app.developer.mcp.fastmcp_client import ToolExecutor
 from app.developer.logging import StructuredLogger
 from app.developer.prompts.escaping import escape_prompt_data
 from app.developer.budget import LLMCallBudget, LLMCallBudgetExceededError
@@ -19,16 +20,21 @@ class DocumentationAgent(BaseAgent):
         mode: str = "preview",
         llm_provider: Optional[LLMProvider] = None,
         call_budget: Optional[LLMCallBudget] = None,
+        tool_executor: Optional[ToolExecutor] = None,
     ):
         self.mcp = mcp_gateway
+        self.tool_executor = tool_executor
         self.mode = mode
         self.llm_provider = llm_provider
         self.call_budget = call_budget
         self.logger = StructuredLogger("documentation-agent")
 
     async def _call_tool(self, tool_name: str, arguments: dict, trace_id: str) -> Any:
-        req = ToolRequest(tool_name=tool_name, arguments=arguments, request_id=trace_id)
-        res = await self.mcp.dispatch(req)
+        if self.tool_executor is not None:
+            res = await self.tool_executor.execute_tool(tool_name, arguments, trace_id)
+        else:
+            req = ToolRequest(tool_name=tool_name, arguments=arguments, request_id=trace_id)
+            res = await self.mcp.dispatch(req)
         if res.status == ToolResponseStatus.ERROR:
             self.logger.warn(f"Tool {tool_name} failed: {res.error_code} - {res.result}", trace_id=trace_id)
             return None

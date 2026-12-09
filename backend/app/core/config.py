@@ -86,6 +86,8 @@ class Settings(BaseSettings):
     max_llm_calls_per_request: int = 3
     # Developer Subsystem Settings
     workspace_base_dir: str = "workspaces"
+    fastmcp_http_enabled: bool = False
+    fastmcp_http_allow_writes: bool = False
 
     # Rate Limiting Settings
     rate_limit_enabled: bool = True

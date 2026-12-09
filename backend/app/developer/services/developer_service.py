@@ -5,6 +5,9 @@ from typing import Awaitable, Callable, Optional
 from sqlalchemy.orm import Session
 
 from app.developer.workspace import WorkspaceResolver
+from app.developer.mcp.context import RequestExecutionContext
+from app.developer.mcp.fastmcp_client import FastMCPClientAdapter
+from app.developer.mcp.fastmcp_server import create_developer_fastmcp_server
 from app.developer.mcp.gateway import MCPGateway
 from app.developer.mcp.servers.filesystem import (
     ReadFileTool,
@@ -64,6 +67,8 @@ class DeveloperService:
         request: DeveloperRequest,
         trace_id: Optional[str] = None,
         status_callback: Optional[Callable[[str], Awaitable[None]]] = None,
+        user_id: Optional[int] = None,
+        user_role: str = "member",
     ) -> DeveloperResponse:
         """
         Executes a project-scoped developer task.
@@ -95,9 +100,24 @@ class DeveloperService:
         gateway.register_tool(GitDiffTool(ws_str))
         gateway.register_tool(GitLogTool(ws_str))
 
-        # 4. Instantiate request-local LLMCallBudget and compile isolated Developer LangGraph
+        # 4. Instantiate request-local RequestExecutionContext, FastMCP server & client adapter
         budget = LLMCallBudget(max_calls=2)
-        graph = compile_developer_subgraph(mcp_gateway=gateway, llm_provider=self.llm_provider, call_budget=budget)
+        exec_ctx = RequestExecutionContext(
+            trace_id=tid,
+            user_id=user_id,
+            user_role=user_role,
+            project_id=project_id,
+            workspace_root=ws_str,
+            mode=request.mode,
+            llm_budget=budget,
+            gateway=gateway,
+            expected_file_hashes=request.expected_file_hashes,
+        )
+        fastmcp_server = create_developer_fastmcp_server(
+            gateway=gateway,
+            trace_id=tid,
+            allow_writes=exec_ctx.is_write_authorized,  # Derived strictly from server auth + RBAC + APPLY mode
+        )
 
         initial_input = {
             "input_payload": request,
@@ -113,23 +133,33 @@ class DeveloperService:
             "files_read_count": 0,
         }
 
-        # 5. Execute state machine under global deadline
+        # 5. Execute state machine inside genuine FastMCP client session under global deadline
         try:
             async with asyncio.timeout(self.timeout_seconds):
-                if status_callback:
-                    state_result = dict(initial_input)
-                    async for chunk in graph.astream(initial_input):
-                        for node_name, updates in chunk.items():
-                            if updates and isinstance(updates, dict):
-                                state_result.update(updates)
-                            if node_name == "validate":
-                                await status_callback("Analyzing repository...")
-                            elif node_name in ("repository_agent", "coding_agent", "documentation_agent"):
-                                await status_callback("Generating patch...")
-                            elif node_name in ("format_result", "format_error"):
-                                await status_callback("Preparing preview...")
-                else:
-                    state_result = await graph.ainvoke(initial_input)
+                async with FastMCPClientAdapter(
+                    fastmcp_server,
+                    execution_timeout_seconds=gateway.execution_timeout_seconds,
+                ) as mcp_client:
+                    graph = compile_developer_subgraph(
+                        mcp_gateway=gateway,
+                        llm_provider=self.llm_provider,
+                        call_budget=budget,
+                        tool_executor=mcp_client,
+                    )
+                    if status_callback:
+                        state_result = dict(initial_input)
+                        async for chunk in graph.astream(initial_input):
+                            for node_name, updates in chunk.items():
+                                if updates and isinstance(updates, dict):
+                                    state_result.update(updates)
+                                if node_name == "validate":
+                                    await status_callback("Analyzing repository...")
+                                elif node_name in ("repository_agent", "coding_agent", "documentation_agent"):
+                                    await status_callback("Generating patch...")
+                                elif node_name in ("format_result", "format_error"):
+                                    await status_callback("Preparing preview...")
+                    else:
+                        state_result = await graph.ainvoke(initial_input)
         except asyncio.TimeoutError as exc:
             logger.error(f"Developer task timed out after {self.timeout_seconds}s for project {project_id}", extra={"trace_id": tid})
             raise TimeoutError(f"Developer task timed out after {self.timeout_seconds}s") from exc

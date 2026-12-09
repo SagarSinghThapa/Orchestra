@@ -16,6 +16,7 @@ from app.developer.schemas import (
 )
 from app.developer.errors import ErrorTaxonomy, DeveloperBaseException
 from app.developer.mcp.gateway import MCPGateway
+from app.developer.mcp.fastmcp_client import ToolExecutor
 from app.developer.logging import scrub_secrets
 from app.developer.agents.repository import RepositoryAgent
 from app.developer.agents.coding import CodingAgent
@@ -172,6 +173,7 @@ def create_repository_node(
     mcp_gateway: MCPGateway,
     llm_provider: Optional[LLMProvider] = None,
     call_budget: Optional[LLMCallBudget] = None,
+    tool_executor: Optional[ToolExecutor] = None,
 ):
     async def repository_node(state: DeveloperState) -> DeveloperState:
         # Budget circuit breakers
@@ -181,7 +183,12 @@ def create_repository_node(
         if state.get("tool_calls_made", 0) >= 20 or mcp_gateway.tool_calls_count >= 20:
             return {"error": f"[{ErrorTaxonomy.VALIDATION_INPUT.value}] Execution budget exceeded: maximum 20 tool calls allowed."}
 
-        agent = RepositoryAgent(mcp_gateway, llm_provider=llm_provider, call_budget=call_budget)
+        agent = RepositoryAgent(
+            mcp_gateway,
+            llm_provider=llm_provider,
+            call_budget=call_budget,
+            tool_executor=tool_executor,
+        )
         try:
             params = _extract_agent_params(state)
             result = await agent.execute(params, state.get("trace_id", "N/A"))
@@ -202,6 +209,7 @@ def create_coding_node(
     mcp_gateway: MCPGateway,
     llm_provider: Optional[LLMProvider] = None,
     call_budget: Optional[LLMCallBudget] = None,
+    tool_executor: Optional[ToolExecutor] = None,
 ):
     async def coding_node(state: DeveloperState) -> DeveloperState:
         # Budget circuit breakers
@@ -212,7 +220,13 @@ def create_coding_node(
             return {"error": f"[{ErrorTaxonomy.VALIDATION_INPUT.value}] Execution budget exceeded: maximum 20 tool calls allowed."}
 
         mode = state.get("mode", "preview")
-        agent = CodingAgent(mcp_gateway, mode=mode, llm_provider=llm_provider, call_budget=call_budget)
+        agent = CodingAgent(
+            mcp_gateway,
+            mode=mode,
+            llm_provider=llm_provider,
+            call_budget=call_budget,
+            tool_executor=tool_executor,
+        )
         try:
             params = _extract_agent_params(state)
             result = await agent.execute(params, state.get("trace_id", "N/A"))
@@ -233,6 +247,7 @@ def create_documentation_node(
     mcp_gateway: MCPGateway,
     llm_provider: Optional[LLMProvider] = None,
     call_budget: Optional[LLMCallBudget] = None,
+    tool_executor: Optional[ToolExecutor] = None,
 ):
     async def documentation_node(state: DeveloperState) -> DeveloperState:
         # Budget circuit breakers
@@ -243,7 +258,13 @@ def create_documentation_node(
             return {"error": f"[{ErrorTaxonomy.VALIDATION_INPUT.value}] Execution budget exceeded: maximum 20 tool calls allowed."}
 
         mode = state.get("mode", "preview")
-        agent = DocumentationAgent(mcp_gateway, mode=mode, llm_provider=llm_provider, call_budget=call_budget)
+        agent = DocumentationAgent(
+            mcp_gateway,
+            mode=mode,
+            llm_provider=llm_provider,
+            call_budget=call_budget,
+            tool_executor=tool_executor,
+        )
         try:
             params = _extract_agent_params(state)
             result = await agent.execute(params, state.get("trace_id", "N/A"))
@@ -353,6 +374,7 @@ def compile_developer_subgraph(
     mcp_gateway: MCPGateway,
     llm_provider: Optional[LLMProvider] = None,
     call_budget: Optional[LLMCallBudget] = None,
+    tool_executor: Optional[ToolExecutor] = None,
 ):
     """
     Compiles and returns the isolated Developer Subgraph executable graph.
@@ -362,9 +384,9 @@ def compile_developer_subgraph(
     format_node = create_format_result_node(mcp_gateway)
 
     graph.add_node("validate", validate_task_node)
-    graph.add_node("repository_agent", create_repository_node(mcp_gateway, llm_provider, call_budget))
-    graph.add_node("coding_agent", create_coding_node(mcp_gateway, llm_provider, call_budget))
-    graph.add_node("documentation_agent", create_documentation_node(mcp_gateway, llm_provider, call_budget))
+    graph.add_node("repository_agent", create_repository_node(mcp_gateway, llm_provider, call_budget, tool_executor=tool_executor))
+    graph.add_node("coding_agent", create_coding_node(mcp_gateway, llm_provider, call_budget, tool_executor=tool_executor))
+    graph.add_node("documentation_agent", create_documentation_node(mcp_gateway, llm_provider, call_budget, tool_executor=tool_executor))
     graph.add_node("format_result", format_node)
     graph.add_node("format_error", format_node)
 

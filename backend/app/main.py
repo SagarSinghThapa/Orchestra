@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from typing import Optional
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -19,6 +20,7 @@ from app.auth.router import router as auth_router
 from app.database.connection import engine, dispose_engine
 from app.core.redis import init_redis_pool, close_redis_pool, get_redis_health
 from app.core.config import settings
+from app.developer.mcp.http_app import AuthenticatedFastMCPASGI, create_http_fastmcp_server
 from app.core.csrf import CSRFMiddleware
 from app.core.context import get_request_id
 from app.core.logging import configure_logging
@@ -34,6 +36,11 @@ from app.core.middleware import (
 logger = logging.getLogger("orchestra.main")
 
 
+_fastmcp_mount: Optional[AuthenticatedFastMCPASGI] = None
+if settings.fastmcp_http_enabled:
+    _fastmcp_mount = AuthenticatedFastMCPASGI(create_http_fastmcp_server())
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Application startup: configure logging & initialize Redis pool
@@ -42,7 +49,11 @@ async def lifespan(app: FastAPI):
     if settings.environment == "production":
         settings.validate_runtime_requirements()
     await init_redis_pool()
-    yield
+    if _fastmcp_mount is not None:
+        async with _fastmcp_mount.lifespan(app):
+            yield
+    else:
+        yield
     # Application shutdown: cleanly close Redis and dispose of DB connection pool
     await close_redis_pool()
     dispose_engine()
@@ -111,6 +122,9 @@ app.include_router(memory_router)
 app.include_router(evaluations_router)
 app.include_router(sessions_router)
 app.include_router(messages_router)
+
+if _fastmcp_mount is not None:
+    app.mount("/mcp", _fastmcp_mount)
 
 
 @app.get("/")
