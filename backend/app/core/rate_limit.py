@@ -57,6 +57,8 @@ ROUTE_RULES: List[Tuple[re.Pattern, str, str, RouteClass]] = [
 
     # Developer Subgraph
     (re.compile(r"^/projects/[^/]+/developer$"), "POST", "/projects/{project_id}/developer", RouteClass.DEVELOPER),
+    (re.compile(r"^/projects/[^/]+/repository$"), "POST", "/projects/{project_id}/repository", RouteClass.UPLOAD),
+    (re.compile(r"^/projects/[^/]+/repository/sync$"), "POST", "/projects/{project_id}/repository/sync", RouteClass.UPLOAD),
 
     # Orchestrator Subgraph
     (re.compile(r"^/projects/[^/]+/orchestrate(?:/sessions/[^/]+)?(?:/stream)?$"), "POST", "/projects/{project_id}/orchestrate", RouteClass.ORCHESTRATOR),

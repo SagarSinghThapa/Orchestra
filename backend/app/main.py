@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from app.api.sessions import router as sessions_router
 from app.api.projects import router as projects_router
+from app.api.repositories import router as repositories_router
 from app.api.messages import router as messages_router
 from app.api.documents import router as documents_router
 from app.api.search import router as search_router
@@ -102,6 +103,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(projects_router)
+app.include_router(repositories_router)
 app.include_router(documents_router)
 app.include_router(search_router)
 app.include_router(research_router)
