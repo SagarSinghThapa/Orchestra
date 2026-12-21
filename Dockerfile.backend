@@ -18,7 +18,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
     APP_GIT_SHA=${GIT_SHA}
 
 RUN groupadd -g 10001 orchestra && useradd -u 10001 -g orchestra -s /bin/bash -m orchestra
-RUN mkdir -p /app/data/storage /app/workspaces && chown -R orchestra:orchestra /app/data /app/workspaces
+RUN mkdir -p /app/data/storage /app/workspaces /app/repo_snapshots && chown -R orchestra:orchestra /app/data /app/workspaces /app/repo_snapshots
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=orchestra:orchestra backend/app /app/app
