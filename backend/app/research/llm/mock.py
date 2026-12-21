@@ -123,6 +123,25 @@ class DeterministicTestLLMProvider(LLMProvider):
                 "rationale": f"Deterministic test classification: {detected_intent}",
             })
 
+        if schema_name == "_GroundedRepositoryReport":
+            return schema.model_validate({
+                "summary": "Deterministic repository analysis completed from inspected files.",
+                "analysis": {
+                    "languages": ["Python"],
+                    "frameworks": ["FastAPI"],
+                    "architecture": {"pattern": "Modular Application"},
+                    "important_files": [],
+                    "dependencies": [],
+                    "entry_points": [],
+                    "modules": [],
+                    "tests": {"has_tests": False},
+                    "risks": [],
+                    "recommendations": [],
+                },
+                "references": [],
+                "limitations": [],
+            })
+
         # Fallback generic model instantiation with empty dict or dummy fields
         try:
             return schema.model_validate({})
