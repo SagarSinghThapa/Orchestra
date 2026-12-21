@@ -42,28 +42,47 @@ export default function RepositoriesPage() {
 
   const fetchRepo = useCallback(async () => {
     if (!selectedProject) return;
-    setLoading(true);
     try {
       const data = await api.get<ProjectRepositoryInfo>(`/projects/${selectedProject.id}/repository`);
       setRepoInfo(data);
-      if (data.repo_url && !repoUrl) {
-        setRepoUrl(data.repo_url);
+      if (data.repo_url) {
+        setRepoUrl((prev) => prev || data.repo_url || "");
       }
-      if (data.selected_ref && !branch) {
-        setBranch(data.selected_ref);
+      if (data.selected_ref) {
+        setBranch((prev) => prev || data.selected_ref || "");
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load repository status");
     } finally {
       setLoading(false);
     }
-  }, [selectedProject, repoUrl, branch]);
+  }, [selectedProject]);
 
   useEffect(() => {
-    setRepoInfo(null);
-    setError(null);
-    fetchRepo();
-  }, [selectedProject?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!selectedProject) return;
+    let active = true;
+    const loadInitial = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await api.get<ProjectRepositoryInfo>(`/projects/${selectedProject.id}/repository`);
+        if (!active) return;
+        setRepoInfo(data);
+        setRepoUrl(data.repo_url || "");
+        setBranch(data.selected_ref || "");
+      } catch (err: unknown) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Failed to load repository status");
+        setRepoInfo(null);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadInitial();
+    return () => {
+      active = false;
+    };
+  }, [selectedProject]);
 
   // Bounded polling while importing/indexing
   useEffect(() => {
