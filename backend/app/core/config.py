@@ -86,6 +86,17 @@ class Settings(BaseSettings):
     max_llm_calls_per_request: int = 3
     # Developer Subsystem Settings
     workspace_base_dir: str = "workspaces"
+    repo_snapshots_base_dir: str = "repo_snapshots"
+    repo_max_compressed_bytes: int = 25 * 1024 * 1024
+    repo_max_decompressed_bytes: int = 50 * 1024 * 1024
+    repo_max_archive_members: int = 5000
+    repo_max_file_count: int = 1000
+    repo_max_file_bytes: int = 512 * 1024
+    repo_global_storage_quota_bytes: int = 500 * 1024 * 1024
+    repo_http_connect_timeout_s: float = 5.0
+    repo_http_read_timeout_s: float = 20.0
+    repo_import_total_timeout_s: float = 60.0
+    repo_import_lease_seconds: int = 120
 
     # Rate Limiting Settings
     rate_limit_enabled: bool = True

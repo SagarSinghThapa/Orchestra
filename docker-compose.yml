@@ -92,10 +92,12 @@ services:
       CORS_ORIGINS: '["http://localhost:${ORCHESTRA_PORT:-8080}","http://127.0.0.1:${ORCHESTRA_PORT:-8080}"]'
       STORAGE_LOCAL_ROOT: "/app/data/storage"
       WORKSPACE_BASE_DIR: "/app/workspaces"
+      REPO_SNAPSHOTS_BASE_DIR: "/app/repo_snapshots"
       FORWARDED_ALLOW_IPS: "*"
     volumes:
       - orchestra_storage_data:/app/data/storage
       - orchestra_workspace_data:/app/workspaces
+      - orchestra_repo_snapshots:/app/repo_snapshots
     depends_on:
       migration:
         condition: service_completed_successfully
@@ -162,3 +164,4 @@ volumes:
   orchestra_qdrant_data:
   orchestra_storage_data:
   orchestra_workspace_data:
+  orchestra_repo_snapshots:

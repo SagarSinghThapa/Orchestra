@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useProject } from "@/features/projects/ProjectContext";
 import { api } from "@/services/apiClient";
 import { Card } from "@/components/ui/Card";
@@ -66,9 +67,17 @@ export default function RepositoryIntelPage() {
             Deep structural analysis of workspace architecture, dependencies, frameworks, and security risks.
           </p>
         </div>
-        <span className="text-xs font-medium px-3 py-1 bg-[#20212B] text-[#8B7CFF] rounded-lg border border-white/[0.08]">
-          Workspace: {selectedProject.name}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium px-3 py-1 bg-[#20212B] text-[#8B7CFF] rounded-lg border border-white/[0.08]">
+            Workspace: {selectedProject.name}
+          </span>
+          <Link
+            href="/repositories"
+            className="text-xs font-semibold px-3 py-1 bg-[#5146FF] hover:bg-[#4338e8] text-white rounded-lg transition"
+          >
+            Manage GitHub Repo
+          </Link>
+        </div>
       </div>
 
       <ClassificationBanner />

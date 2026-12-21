@@ -109,10 +109,12 @@ services:
       CORS_ORIGINS: '["https://${ORCHESTRA_DOMAIN:-localhost}"]'
       STORAGE_LOCAL_ROOT: "/app/data/storage"
       WORKSPACE_BASE_DIR: "/app/workspaces"
+      REPO_SNAPSHOTS_BASE_DIR: "/app/repo_snapshots"
       FORWARDED_ALLOW_IPS: "*"
     volumes:
       - orchestra_prod_storage_data:/app/data/storage
       - orchestra_prod_workspace_data:/app/workspaces
+      - orchestra_prod_repo_snapshots:/app/repo_snapshots
     deploy:
       resources:
         limits:
@@ -202,4 +204,5 @@ volumes:
   orchestra_prod_qdrant_data:
   orchestra_prod_storage_data:
   orchestra_prod_workspace_data:
+  orchestra_prod_repo_snapshots:
   certbot_webroot:

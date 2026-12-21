@@ -86,9 +86,12 @@ class TestDeveloperAPI:
         set_auth,
         test_viewer_user: User,
         test_viewer_project: Project,
+        test_workspace_resolver,
     ):
         """Users with VIEWER role are permitted to run preview (read-only) tasks."""
         set_auth(test_viewer_user)
+        ws = test_workspace_resolver.ensure_workspace(test_viewer_project.id)
+        (ws / "README.md").write_text("# Viewer Project\n", encoding="utf-8")
 
         payload = {
             "task_type": "repo_analysis",

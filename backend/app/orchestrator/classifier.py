@@ -13,6 +13,9 @@ DEVELOPER_PATTERNS = [
     re.compile(r"\bgit\s+(status|diff|log|commit|branch)\b", re.IGNORECASE),
     re.compile(r"\b(refactor|codebase|ast|syntax error|write file|read file|repo tree)\b", re.IGNORECASE),
     re.compile(r"\b(fix bug|patch file|coding agent|repository agent)\b", re.IGNORECASE),
+    re.compile(r"\b(analyze|inspect|audit)\s+(this\s+|the\s+|my\s+)?(repo|repository|codebase)\b", re.IGNORECASE),
+    re.compile(r"\b(find\s+(potential\s+)?bugs?|code\s+review|review\s+the\s+(authentication|auth|code)\s+implementation)\b", re.IGNORECASE),
+    re.compile(r"https?://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", re.IGNORECASE),
     re.compile(r"\b[\w\-_\/]+\.(py|ts|js|tsx|jsx|json|yaml|yml|toml|html|css)\b", re.IGNORECASE),
 ]
 

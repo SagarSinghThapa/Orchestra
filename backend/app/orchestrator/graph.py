@@ -13,6 +13,7 @@ from app.research.services.research_service import ResearchService
 from app.research.schemas import ResearchRequest
 from app.developer.services.developer_service import DeveloperService
 from app.developer.schemas import DeveloperRequest, TaskType, DeveloperMode
+from app.developer.operation_router import classify_developer_operation
 
 logger = logging.getLogger("orchestrator.graph")
 
@@ -89,37 +90,36 @@ def create_orchestrator_graph(
         project_id = state["project_id"]
         prompt = state["prompt"]
         d_params = state.get("developer_params") or {}
-
-        raw_task = d_params.get("task_type", TaskType.CODE_GEN.value)
-        if isinstance(raw_task, str):
-            try:
-                task_type = TaskType(raw_task)
-            except ValueError:
-                task_type = TaskType.CODE_GEN
-        else:
-            task_type = raw_task
-
-        raw_mode = d_params.get("mode", DeveloperMode.PREVIEW.value)
-        if isinstance(raw_mode, str):
-            try:
-                mode = DeveloperMode(raw_mode)
-            except ValueError:
-                mode = DeveloperMode.PREVIEW
-        else:
-            mode = raw_mode
-
-        req = DeveloperRequest(
-            task_type=task_type,
-            prompt=prompt,
-            mode=mode,
-            target_files=d_params.get("target_files"),
-            expected_file_hashes=d_params.get("expected_file_hashes"),
-            context_hints=d_params.get("context_hints"),
-        )
+        memory_ctx = state.get("memory_context")
         trace = list(state.get("execution_trace", []))
         trace.append("developer_subgraph:start")
 
         try:
+            task_type = classify_developer_operation(
+                prompt=prompt,
+                explicit_task_type=d_params.get("task_type"),
+                has_target_files=bool(d_params.get("target_files")),
+            )
+
+            raw_mode = d_params.get("mode", DeveloperMode.PREVIEW.value)
+            if isinstance(raw_mode, str):
+                mode = DeveloperMode(raw_mode)
+            else:
+                mode = raw_mode
+
+            context_hints = dict(d_params.get("context_hints") or {})
+            if memory_ctx and "conversation_context" not in context_hints:
+                context_hints["conversation_context"] = memory_ctx[:950]
+
+            req = DeveloperRequest(
+                task_type=task_type,
+                prompt=prompt,
+                mode=mode,
+                target_files=d_params.get("target_files"),
+                expected_file_hashes=d_params.get("expected_file_hashes"),
+                context_hints=context_hints or None,
+            )
+
             resp = await developer_service.execute_task(project_id=project_id, request=req)
             trace.append(f"developer_subgraph:completed:{resp.status.value}")
             ans = resp.summary or (resp.documentation if resp.documentation else "Developer task completed.")
