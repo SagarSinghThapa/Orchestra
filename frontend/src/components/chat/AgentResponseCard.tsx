@@ -164,7 +164,7 @@ export function AgentResponseCard({
                 </span>
               )}
 
-              {isPatchOp && (
+              {(isPatchOp || devRes.task_type === "unknown") && (
                 <span
                   className={`text-[11px] font-medium px-2 py-0.5 rounded border ${
                     devRes.mode === "apply"
