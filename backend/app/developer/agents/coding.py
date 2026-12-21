@@ -4,7 +4,7 @@ import hashlib
 from typing import Any, Dict, List, Optional
 
 from app.developer.agents.base import BaseAgent
-from app.developer.schemas import CodingAgentResult, ToolRequest, ToolResponseStatus
+from app.developer.schemas import CodingAgentResult, TaskStatus, ToolRequest, ToolResponseStatus
 from app.developer.mcp.gateway import MCPGateway
 from app.developer.logging import StructuredLogger
 from app.developer.prompts.escaping import escape_prompt_data
@@ -190,6 +190,32 @@ class CodingAgent(BaseAgent):
             if val_status.startswith("SyntaxError") or val_status.startswith("Error"):
                 warnings.append(f"Validation failed for {path}: {val_status}")
 
+        if not files_changed:
+            if not candidate_paths:
+                return CodingAgentResult(
+                    summary=(
+                        "No target files or proposed changes were provided for code generation. "
+                        "Specify target_files or connect a repository for analysis."
+                    ),
+                    status=TaskStatus.ERROR,
+                    plan=["Identify target files"],
+                    files_changed=[],
+                    diffs={},
+                    validation={},
+                    warnings=warnings + ["No target files specified; 0 files generated."],
+                    proposed_patches=[],
+                ).model_dump()
+            return CodingAgentResult(
+                summary="Code generation produced 0 file changes.",
+                status=TaskStatus.PARTIAL,
+                plan=["Identify files", "Capture baseline hashes", "Evaluate changes"],
+                files_changed=[],
+                diffs={},
+                validation={},
+                warnings=warnings + ["No file modifications were produced."],
+                proposed_patches=[],
+            ).model_dump()
+
         summary = f"Generated {len(files_changed)} files."
         if any("LLM call budget exhausted" in w for w in warnings):
             summary += f" (synthesis bounded by {self.call_budget.max_calls if self.call_budget else 2} LLM call limit)."
@@ -250,6 +276,7 @@ class CodingAgent(BaseAgent):
 
         result = CodingAgentResult(
             summary=summary,
+            status=TaskStatus.SUCCESS if (mode != "apply" or "Successfully applied" in summary) else TaskStatus.ERROR,
             plan=["Identify files", "Capture baseline hashes", "Generate diffs", "Validate syntax", "Apply changes"],
             files_changed=files_changed,
             diffs=diffs,

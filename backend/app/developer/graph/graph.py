@@ -11,6 +11,8 @@ from app.developer.schemas import (
     DeveloperResponse,
     DeveloperMode,
     ProposedPatch,
+    READ_ONLY_OPERATIONS,
+    SourceReference,
     TaskType,
     TaskStatus,
 )
@@ -125,9 +127,9 @@ def route_task(state: DeveloperState) -> str:
         return "format_error"
 
     task_type = state.get("task_type")
-    if task_type == TaskType.REPO_ANALYSIS:
+    if task_type in READ_ONLY_OPERATIONS:
         return "repository_agent"
-    elif task_type == TaskType.CODE_GEN:
+    elif task_type in (TaskType.CODE_GEN, TaskType.TEST_GENERATION):
         return "coding_agent"
     elif task_type == TaskType.DOC_GEN:
         return "documentation_agent"
@@ -165,6 +167,10 @@ def _extract_agent_params(state: DeveloperState) -> Dict[str, Any]:
         params["repo_ref"] = raw_payload.repo_ref
     elif isinstance(raw_payload, dict) and "repo_ref" in raw_payload:
         params["repo_ref"] = raw_payload["repo_ref"]
+    if state.get("task_type"):
+        params["task_type"] = state["task_type"].value if hasattr(state["task_type"], "value") else str(state["task_type"])
+    if state.get("params") and isinstance(state["params"], dict) and "repository_meta" in state["params"]:
+        params["repository_meta"] = state["params"]["repository_meta"]
     return params
 
 
@@ -304,9 +310,21 @@ def create_format_result_node(mcp_gateway: MCPGateway):
         artifacts = []
         proposed_patches: List[ProposedPatch] = []
         documentation = None
+        files_changed: List[str] = []
+        analysis = agent_res.get("analysis")
+        repository = agent_res.get("repository")
+        raw_refs = agent_res.get("source_references") or []
+        source_references: List[SourceReference] = []
+        for r in raw_refs:
+            try:
+                source_references.append(SourceReference(**r) if isinstance(r, dict) else r)
+            except Exception:
+                pass
+        limitations = list(agent_res.get("limitations", []))
 
-        if task_type == TaskType.CODE_GEN:
-            artifacts = agent_res.get("files_changed", [])
+        if task_type in (TaskType.CODE_GEN, TaskType.TEST_GENERATION):
+            files_changed = list(agent_res.get("files_changed", []))
+            artifacts = files_changed
             for patch_data in agent_res.get("proposed_patches", []):
                 try:
                     proposed_patches.append(ProposedPatch(**patch_data))
@@ -317,20 +335,31 @@ def create_format_result_node(mcp_gateway: MCPGateway):
                 artifacts = [agent_res["artifact"]]
             documentation = agent_res.get("content")
 
+        raw_status = agent_res.get("status", TaskStatus.SUCCESS.value)
+        try:
+            final_status = TaskStatus(raw_status)
+        except ValueError:
+            final_status = TaskStatus.SUCCESS
+
         task_output = DeveloperTaskOutput(
             result=agent_res,
             artifacts=artifacts,
-            status=TaskStatus.SUCCESS
+            status=final_status
         )
 
         dev_response = DeveloperResponse(
-            status=TaskStatus.SUCCESS,
+            status=final_status,
             task_type=task_type,
             mode=mode_enum,
-            summary=str(agent_res.get("summary", "Developer task completed successfully.")),
+            summary=str(agent_res.get("summary") or "Developer task completed."),
             files_analyzed=list(mcp_gateway.files_read),
+            files_changed=files_changed,
             proposed_patches=proposed_patches,
             documentation=documentation,
+            repository=repository,
+            analysis=analysis,
+            source_references=source_references,
+            limitations=limitations,
             warnings=list(agent_res.get("warnings", [])),
             tool_events=mcp_gateway.events,
             metadata={

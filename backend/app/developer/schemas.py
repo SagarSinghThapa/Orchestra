@@ -7,12 +7,27 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class TaskType(str, Enum):
     REPO_ANALYSIS = "repo_analysis"
+    CODE_EXPLANATION = "code_explanation"
+    ARCHITECTURE_ANALYSIS = "architecture_analysis"
+    BUG_INVESTIGATION = "bug_investigation"
+    CODE_REVIEW = "code_review"
     CODE_GEN = "code_gen"
+    TEST_GENERATION = "test_generation"
     DOC_GEN = "doc_gen"
+
+
+READ_ONLY_OPERATIONS = frozenset({
+    TaskType.REPO_ANALYSIS,
+    TaskType.CODE_EXPLANATION,
+    TaskType.ARCHITECTURE_ANALYSIS,
+    TaskType.BUG_INVESTIGATION,
+    TaskType.CODE_REVIEW,
+})
 
 
 class TaskStatus(str, Enum):
     SUCCESS = "success"
+    PARTIAL = "partial"
     ERROR = "error"
 
 
@@ -33,7 +48,16 @@ class DeveloperTaskOutput(BaseModel):
     status: TaskStatus = Field(..., description="Status of the task execution")
 
 
-# Canonical Production Schemas (Phase 07)
+class SourceReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(..., description="Relative file path within the inspected repository snapshot")
+    symbol: Optional[str] = Field(default=None, description="Function, class, or symbol name")
+    line_start: int = Field(default=1, ge=1)
+    line_end: int = Field(default=1, ge=1)
+    commit_sha: Optional[str] = Field(default=None, description="Immutable commit SHA of inspected snapshot")
+    snippet_hash: Optional[str] = Field(default=None, description="SHA-256 hash of retrieved snippet")
+
 
 class ProposedPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -94,6 +118,20 @@ class DeveloperRequest(BaseModel):
         return v
 
 
+class RepositoryAnalysisResult(BaseModel):
+    repository: Dict[str, Any] = Field(default_factory=dict, description="Basic repository stats")
+    languages: List[str] = Field(default_factory=list, description="Detected languages")
+    frameworks: List[str] = Field(default_factory=list, description="Detected frameworks")
+    architecture: Dict[str, Any] = Field(default_factory=dict, description="Architecture pattern inferences")
+    important_files: List[str] = Field(default_factory=list, description="Crucial manifest and configuration paths")
+    dependencies: List[str] = Field(default_factory=list, description="Key dependencies")
+    entry_points: List[str] = Field(default_factory=list, description="Application entry points")
+    modules: List[str] = Field(default_factory=list, description="High level modules")
+    tests: Dict[str, Any] = Field(default_factory=dict, description="Test suite discovery")
+    risks: List[str] = Field(default_factory=list, description="Identified technical risks")
+    recommendations: List[str] = Field(default_factory=list, description="Agent recommendations for implementation")
+
+
 class DeveloperResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -102,8 +140,13 @@ class DeveloperResponse(BaseModel):
     mode: DeveloperMode = Field(..., description="preview or apply mode")
     summary: str = Field(..., description="High-level narrative of actions taken or planned")
     files_analyzed: List[str] = Field(default_factory=list, description="List of files read or inspected")
+    files_changed: List[str] = Field(default_factory=list, description="List of files modified or proposed for change")
     proposed_patches: List[ProposedPatch] = Field(default_factory=list, description="List of structured patch artifacts")
     documentation: Optional[str] = Field(default=None, description="Generated markdown documentation")
+    repository: Optional[Dict[str, Any]] = Field(default=None, description="Connected repository metadata")
+    analysis: Optional[RepositoryAnalysisResult] = Field(default=None, description="Structured repository analysis")
+    source_references: List[SourceReference] = Field(default_factory=list, description="Ledger-verified source references")
+    limitations: List[str] = Field(default_factory=list, description="Explicit coverage or analysis limitations")
     warnings: List[str] = Field(default_factory=list, description="Diagnostic and validation warnings")
     tool_events: List[ToolEventRecord] = Field(default_factory=list, description="Structured tool audit events")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Performance and call metrics")
@@ -134,22 +177,9 @@ class ToolResponse(BaseModel):
     error_code: Optional[str] = Field(default=None, description="Error code matching the shared taxonomy if status is error")
 
 
-class RepositoryAnalysisResult(BaseModel):
-    repository: Dict[str, Any] = Field(default_factory=dict, description="Basic repository stats")
-    languages: List[str] = Field(default_factory=list, description="Detected languages")
-    frameworks: List[str] = Field(default_factory=list, description="Detected frameworks")
-    architecture: Dict[str, Any] = Field(default_factory=dict, description="Architecture pattern inferences")
-    important_files: List[str] = Field(default_factory=list, description="Crucial manifest and configuration paths")
-    dependencies: List[str] = Field(default_factory=list, description="Key dependencies")
-    entry_points: List[str] = Field(default_factory=list, description="Application entry points")
-    modules: List[str] = Field(default_factory=list, description="High level modules")
-    tests: Dict[str, Any] = Field(default_factory=dict, description="Test suite discovery")
-    risks: List[str] = Field(default_factory=list, description="Identified technical risks")
-    recommendations: List[str] = Field(default_factory=list, description="Agent recommendations for implementation")
-
-
 class CodingAgentResult(BaseModel):
     summary: str = Field(..., description="Summary of actions taken or planned")
+    status: TaskStatus = Field(default=TaskStatus.SUCCESS, description="Execution status")
     plan: List[str] = Field(default_factory=list, description="List of implementation steps")
     files_changed: List[str] = Field(default_factory=list, description="List of file paths affected")
     diffs: Dict[str, str] = Field(default_factory=dict, description="Dictionary mapping file paths to unified diffs")

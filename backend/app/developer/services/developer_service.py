@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import uuid
+from contextlib import nullcontext
+from pathlib import Path
 from typing import Awaitable, Callable, Optional
 from sqlalchemy.orm import Session
 
@@ -25,8 +27,16 @@ from app.developer.mcp.servers.git import (
 from app.developer.mcp.utils.sandbox import resolve_safe_path
 from app.developer.graph.graph import compile_developer_subgraph
 from app.developer.budget import LLMCallBudget
-from app.developer.schemas import DeveloperRequest, DeveloperResponse, DeveloperMode, TaskStatus
-from app.developer.errors import ValidationError, TimeoutError
+from app.developer.schemas import (
+    DeveloperRequest,
+    DeveloperResponse,
+    DeveloperMode,
+    READ_ONLY_OPERATIONS,
+    TaskStatus,
+)
+from app.developer.errors import TimeoutError
+from app.developer.services.repository_ingestion_service import RepositoryIngestionService
+from app.developer.url_validation import extract_github_url_from_prompt
 from app.research.llm.base import LLMProvider
 from app.research.llm.provider import get_llm_provider
 
@@ -36,8 +46,8 @@ logger = logging.getLogger("developer-service")
 class DeveloperService:
     """
     Orchestration facade for Developer Intelligence tasks.
-    Manages workspace resolution, tool mounting, request-local LangGraph compilation,
-    and enforces a global 45.0s execution timeout ceiling.
+    Uses immutable repository snapshots for read-only analysis when connected,
+    keeps writable workspaces separate, and enforces a global 45.0s deadline.
     """
 
     def __init__(
@@ -65,98 +75,156 @@ class DeveloperService:
         trace_id: Optional[str] = None,
         status_callback: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> DeveloperResponse:
-        """
-        Executes a project-scoped developer task.
-        Validates target file boundaries, resolves workspace root, initialises bounded MCP tools,
-        and runs the Developer LangGraph state machine within the global deadline.
-        """
         tid = trace_id or f"trace-dev-{uuid.uuid4().hex[:8]}"
-        logger.info(f"Starting developer task for project {project_id} in {request.mode.value} mode", extra={"trace_id": tid})
+        logger.info(
+            f"Starting developer task ({request.task_type.value}) for project {project_id} in {request.mode.value} mode",
+            extra={"trace_id": tid},
+        )
 
-        # 1. Resolve and ensure project workspace
+        is_read_only_op = request.task_type in READ_ONLY_OPERATIONS
         workspace_root = self.workspace_resolver.ensure_workspace(project_id)
         ws_str = str(workspace_root)
 
-        # 2. Validate target_files up front if provided
-        if request.target_files:
-            for target_path in request.target_files:
-                resolve_safe_path(ws_str, target_path)
-
-        # 3. Mount project-scoped MCP tools
-        gateway = MCPGateway(execution_timeout_seconds=30.0)
-        gateway.register_tool(ReadFileTool(ws_str))
-        gateway.register_tool(WriteFileTool(ws_str))
-        gateway.register_tool(ListFilesTool(ws_str))
-        gateway.register_tool(SearchFilesTool(ws_str))
-        gateway.register_tool(RepoTreeTool(ws_str))
-        gateway.register_tool(FileMetadataTool(ws_str))
-        gateway.register_tool(SearchCodeTool(ws_str))
-        gateway.register_tool(GitStatusTool(ws_str))
-        gateway.register_tool(GitDiffTool(ws_str))
-        gateway.register_tool(GitLogTool(ws_str))
-
-        # 4. Instantiate request-local LLMCallBudget and compile isolated Developer LangGraph
-        budget = LLMCallBudget(max_calls=2)
-        graph = compile_developer_subgraph(mcp_gateway=gateway, llm_provider=self.llm_provider, call_budget=budget)
-
-        initial_input = {
-            "input_payload": request,
-            "trace_id": tid,
-            "workspace_root": ws_str,
-            "mode": request.mode.value if hasattr(request.mode, "value") else str(request.mode),
-            "prompt": request.prompt,
-            "target_files": request.target_files,
-            "expected_file_hashes": request.expected_file_hashes,
-            "context_hints": request.context_hints,
-            "llm_calls_made": 0,
-            "tool_calls_made": 0,
-            "files_read_count": 0,
-        }
-
-        # 5. Execute state machine under global deadline
-        try:
-            async with asyncio.timeout(self.timeout_seconds):
-                if status_callback:
-                    state_result = dict(initial_input)
-                    async for chunk in graph.astream(initial_input):
-                        for node_name, updates in chunk.items():
-                            if updates and isinstance(updates, dict):
-                                state_result.update(updates)
-                            if node_name == "validate":
-                                await status_callback("Analyzing repository...")
-                            elif node_name in ("repository_agent", "coding_agent", "documentation_agent"):
-                                await status_callback("Generating patch...")
-                            elif node_name in ("format_result", "format_error"):
-                                await status_callback("Preparing preview...")
-                else:
-                    state_result = await graph.ainvoke(initial_input)
-        except asyncio.TimeoutError as exc:
-            logger.error(f"Developer task timed out after {self.timeout_seconds}s for project {project_id}", extra={"trace_id": tid})
-            raise TimeoutError(f"Developer task timed out after {self.timeout_seconds}s") from exc
-
-        # 6. Extract DeveloperResponse
-        dev_response = state_result.get("developer_response")
-        if isinstance(dev_response, DeveloperResponse):
-            return dev_response
-
-        output = state_result.get("output_payload")
-        if isinstance(output, DeveloperResponse):
-            return output
-
-        # Fallback response normalization
-        return DeveloperResponse(
-            status=TaskStatus.SUCCESS,
-            task_type=request.task_type,
-            mode=request.mode,
-            summary="Developer task completed successfully.",
-            files_analyzed=list(gateway.files_read),
-            proposed_patches=[],
-            documentation=None,
-            warnings=[],
-            tool_events=gateway.events,
-            metadata={
-                "tool_calls_made": gateway.tool_calls_count,
-                "files_read_count": len(gateway.files_read),
-                "cumulative_read_bytes": gateway.cumulative_read_bytes,
-            }
+        repo_lease_ctx = (
+            RepositoryIngestionService(self.db).active_snapshot_lease(project_id)
+            if (self.db is not None and is_read_only_op)
+            else nullcontext(None)
         )
+
+        with repo_lease_ctx as connected_repo:
+            repo_meta = None
+            tool_root = ws_str
+            if connected_repo is not None and connected_repo.active_snapshot_path:
+                tool_root = connected_repo.active_snapshot_path
+                repo_meta = {
+                    "repo_url": connected_repo.repo_url,
+                    "owner": connected_repo.owner,
+                    "name": connected_repo.name,
+                    "branch": connected_repo.selected_ref or connected_repo.default_branch,
+                    "commit_sha": connected_repo.active_commit_sha,
+                    "status": connected_repo.status,
+                    "file_count": connected_repo.active_file_count,
+                }
+            elif is_read_only_op:
+                # Check if workspace has any non-hidden files; if empty, fail honestly with actionable error
+                has_local_files = any(
+                    not p.name.startswith(".") for p in Path(ws_str).iterdir()
+                ) if Path(ws_str).is_dir() else False
+                if not has_local_files:
+                    detected_url = extract_github_url_from_prompt(request.prompt)
+                    hint = (
+                        f" Detected GitHub URL '{detected_url}' — connect it explicitly in Repository Intelligence before analyzing."
+                        if detected_url
+                        else " Connect a public GitHub repository in Repository Intelligence first."
+                    )
+                    return DeveloperResponse(
+                        status=TaskStatus.ERROR,
+                        task_type=request.task_type,
+                        mode=DeveloperMode.PREVIEW,
+                        summary=f"No repository or workspace files are available for project {project_id}.{hint}",
+                        files_analyzed=[],
+                        files_changed=[],
+                        proposed_patches=[],
+                        documentation=None,
+                        repository=None,
+                        analysis=None,
+                        source_references=[],
+                        limitations=["No connected repository snapshot or local workspace files."],
+                        warnings=["Action required: Connect a public GitHub repository to this project."],
+                        tool_events=[],
+                        metadata={"tool_calls_made": 0, "files_read_count": 0},
+                    )
+
+            if request.target_files:
+                for target_path in request.target_files:
+                    resolve_safe_path(tool_root, target_path)
+
+            gateway = MCPGateway(execution_timeout_seconds=30.0)
+            if is_read_only_op:
+                gateway.max_tool_calls = 25
+                gateway.max_files_read = 15
+            gateway.register_tool(ReadFileTool(tool_root))
+            gateway.register_tool(ListFilesTool(tool_root))
+            gateway.register_tool(SearchFilesTool(tool_root))
+            gateway.register_tool(RepoTreeTool(tool_root))
+            gateway.register_tool(FileMetadataTool(tool_root))
+            gateway.register_tool(SearchCodeTool(tool_root))
+            if not is_read_only_op:
+                gateway.register_tool(WriteFileTool(tool_root))
+                gateway.register_tool(GitStatusTool(tool_root))
+                gateway.register_tool(GitDiffTool(tool_root))
+                gateway.register_tool(GitLogTool(tool_root))
+
+            budget = LLMCallBudget(max_calls=2)
+            graph = compile_developer_subgraph(
+                mcp_gateway=gateway,
+                llm_provider=self.llm_provider,
+                call_budget=budget,
+            )
+
+            initial_input = {
+                "input_payload": request,
+                "trace_id": tid,
+                "workspace_root": tool_root,
+                "mode": DeveloperMode.PREVIEW.value if is_read_only_op else request.mode.value,
+                "prompt": request.prompt,
+                "target_files": request.target_files,
+                "expected_file_hashes": request.expected_file_hashes,
+                "context_hints": request.context_hints,
+                "params": {"repository_meta": repo_meta} if repo_meta else None,
+                "llm_calls_made": 0,
+                "tool_calls_made": 0,
+                "files_read_count": 0,
+            }
+
+            try:
+                async with asyncio.timeout(self.timeout_seconds):
+                    if status_callback:
+                        state_result = dict(initial_input)
+                        async for chunk in graph.astream(initial_input):
+                            for node_name, updates in chunk.items():
+                                if updates and isinstance(updates, dict):
+                                    state_result.update(updates)
+                                if node_name == "validate":
+                                    await status_callback("Inspecting repository snapshot...")
+                                elif node_name in ("repository_agent", "coding_agent", "documentation_agent"):
+                                    await status_callback(
+                                        "Analyzing source code..." if is_read_only_op else "Generating patch..."
+                                    )
+                                elif node_name in ("format_result", "format_error"):
+                                    await status_callback("Finalizing grounded report...")
+                    else:
+                        state_result = await graph.ainvoke(initial_input)
+            except asyncio.TimeoutError as exc:
+                logger.error(
+                    f"Developer task timed out after {self.timeout_seconds}s for project {project_id}",
+                    extra={"trace_id": tid},
+                )
+                raise TimeoutError(f"Developer task timed out after {self.timeout_seconds}s") from exc
+
+            dev_response = state_result.get("developer_response")
+            if isinstance(dev_response, DeveloperResponse):
+                return dev_response
+
+            output = state_result.get("output_payload")
+            if isinstance(output, DeveloperResponse):
+                return output
+
+            return DeveloperResponse(
+                status=TaskStatus.ERROR,
+                task_type=request.task_type,
+                mode=request.mode,
+                summary="Developer task did not produce a structured response.",
+                files_analyzed=list(gateway.files_read),
+                files_changed=[],
+                proposed_patches=[],
+                documentation=None,
+                repository=repo_meta,
+                warnings=["Missing developer_response from subgraph."],
+                tool_events=gateway.events,
+                metadata={
+                    "tool_calls_made": gateway.tool_calls_count,
+                    "files_read_count": len(gateway.files_read),
+                    "cumulative_read_bytes": gateway.cumulative_read_bytes,
+                },
+            )
