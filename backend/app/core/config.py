@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     repo_http_read_timeout_s: float = 20.0
     repo_import_total_timeout_s: float = 60.0
     repo_import_lease_seconds: int = 120
+    repo_analysis_llm_timeout_seconds: float = 45.0
+    repo_analysis_context_budget_chars: int = 9000
+    repo_analysis_max_output_tokens: int = 1200
 
     # Rate Limiting Settings
     rate_limit_enabled: bool = True

@@ -59,6 +59,7 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         temperature: float = 0.0,
         response_format: Optional[dict] = None,
         deadline: Optional[float] = None,
+        timeout_seconds: Optional[float] = None,
     ) -> str:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -75,7 +76,8 @@ class OpenAICompatibleLLMProvider(LLMProvider):
 
         endpoint = f"{self.base_url}/chat/completions"
         host = urlparse(self.base_url).netloc or "unknown-host"
-        req_deadline = deadline or (time.monotonic() + self.timeout)
+        effective_timeout = timeout_seconds if timeout_seconds is not None else self.timeout
+        req_deadline = deadline or (time.monotonic() + effective_timeout)
 
         last_error: Optional[Exception] = None
 
@@ -97,7 +99,7 @@ class OpenAICompatibleLLMProvider(LLMProvider):
                     f"LLM request deadline exceeded ({remaining_time:.1f}s remaining, minimum 2.0s needed)"
                 )
 
-            per_attempt_timeout = min(self.timeout, max(1.0, remaining_time))
+            per_attempt_timeout = min(effective_timeout, max(1.0, remaining_time))
             call_start = time.monotonic()
 
             try:
@@ -311,6 +313,7 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         system_prompt: Optional[str] = None,
         max_tokens: Optional[int] = None,
         temperature: float = 0.0,
+        timeout_seconds: Optional[float] = None,
     ) -> T:
         messages = []
         if system_prompt:
@@ -322,6 +325,7 @@ class OpenAICompatibleLLMProvider(LLMProvider):
             max_tokens=max_tokens,
             temperature=temperature,
             response_format={"type": "json_object"},
+            timeout_seconds=timeout_seconds,
         )
 
         return self._parse_structured_output(raw_content, schema)

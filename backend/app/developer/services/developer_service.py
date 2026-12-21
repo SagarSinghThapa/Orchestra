@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Optional
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.developer.workspace import WorkspaceResolver
 from app.developer.mcp.gateway import MCPGateway
 from app.developer.mcp.servers.filesystem import (
@@ -177,30 +178,36 @@ class DeveloperService:
                 "files_read_count": 0,
             }
 
+            effective_timeout = (
+                max(self.timeout_seconds, getattr(settings, "repo_analysis_llm_timeout_seconds", 45.0) + 15.0)
+                if is_read_only_op
+                else self.timeout_seconds
+            )
             try:
-                async with asyncio.timeout(self.timeout_seconds):
+                async with asyncio.timeout(effective_timeout):
                     if status_callback:
+                        await status_callback("Resolving repository snapshot...")
                         state_result = dict(initial_input)
                         async for chunk in graph.astream(initial_input):
                             for node_name, updates in chunk.items():
                                 if updates and isinstance(updates, dict):
                                     state_result.update(updates)
                                 if node_name == "validate":
-                                    await status_callback("Inspecting repository snapshot...")
+                                    await status_callback("Inspecting repository structure & symbols...")
                                 elif node_name in ("repository_agent", "coding_agent", "documentation_agent"):
                                     await status_callback(
-                                        "Analyzing source code..." if is_read_only_op else "Generating patch..."
+                                        "Generating AI analysis & validating references..." if is_read_only_op else "Generating patch..."
                                     )
                                 elif node_name in ("format_result", "format_error"):
-                                    await status_callback("Finalizing grounded report...")
+                                    await status_callback("Saving conversation...")
                     else:
                         state_result = await graph.ainvoke(initial_input)
             except asyncio.TimeoutError as exc:
                 logger.error(
-                    f"Developer task timed out after {self.timeout_seconds}s for project {project_id}",
+                    f"Developer task timed out after {effective_timeout}s for project {project_id}",
                     extra={"trace_id": tid},
                 )
-                raise TimeoutError(f"Developer task timed out after {self.timeout_seconds}s") from exc
+                raise TimeoutError(f"Developer task timed out after {effective_timeout}s") from exc
 
             dev_response = state_result.get("developer_response")
             if isinstance(dev_response, DeveloperResponse):

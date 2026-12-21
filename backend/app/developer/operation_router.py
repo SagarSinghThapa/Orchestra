@@ -9,7 +9,9 @@ _TEST_GEN_RE = re.compile(
     re.IGNORECASE,
 )
 _DOC_GEN_RE = re.compile(
-    r"\b(document|generate\s+docs?|generate\s+readme|write\s+readme|api\s+documentation)\b",
+    r"\b(?:generate|write|create|update|build)\s+(?:a\s+|the\s+)?(?:docs?|documentation|readme)\b"
+    r"|\bdocument\s+(?:this|the)\s+(?:module|file|codebase|repository|repo|api|function|class|project)\b"
+    r"|\bapi\s+documentation\b",
     re.IGNORECASE,
 )
 _CODE_GEN_RE = re.compile(
@@ -17,7 +19,8 @@ _CODE_GEN_RE = re.compile(
     re.IGNORECASE,
 )
 _BUG_INVESTIGATION_RE = re.compile(
-    r"\b(find\s+(potential\s+)?bugs?|bug\s+investigation|debug|defect|vulnerability|vulnerabilities|race\s+condition|root\s+cause)\b",
+    r"\b(?:find|identify|detect|check\s+for|list|investigate|uncover|diagnose)\s+(?:potential\s+)?(?:bugs?|defects?|issues?|flaws?|vulnerabilities|race\s+conditions?)\b"
+    r"|\b(bug\s+investigation|debug|root\s+cause)\b",
     re.IGNORECASE,
 )
 _CODE_REVIEW_RE = re.compile(
@@ -29,7 +32,7 @@ _ARCH_ANALYSIS_RE = re.compile(
     re.IGNORECASE,
 )
 _CODE_EXPLANATION_RE = re.compile(
-    r"\b(explain\s+how|how\s+does|walk\s+through|trace\s+(its\s+)?execution|interact|pipeline\s+works?)\b",
+    r"\b(explain|how\s+does|walk\s+through|trace\s+(?:the\s+|its\s+)?(?:execution|entry\s+point)|interact|pipeline)\b",
     re.IGNORECASE,
 )
 _REPO_ANALYSIS_RE = re.compile(
@@ -47,8 +50,9 @@ def classify_developer_operation(
     Shared deterministic developer operation classifier used by BOTH synchronous
     and SSE orchestrator paths.
     - Strictly validates explicit_task_type (never silently coerces invalid values to CODE_GEN).
-    - Never defaults forced Developer Intelligence to CODE_GEN; ambiguous requests
-      default safely to read-only REPO_ANALYSIS.
+    - Uses intent-aware precedence: explicit test/doc gen -> bug investigation -> code review
+      -> repo analysis -> architecture analysis -> code explanation -> code gen.
+    - Ambiguous requests default safely to read-only REPO_ANALYSIS.
     """
     if explicit_task_type is not None:
         if isinstance(explicit_task_type, TaskType):
@@ -66,7 +70,6 @@ def classify_developer_operation(
 
     text = (prompt or "").strip()
 
-    # Priority order: specific read-only & generation intents without silent CODE_GEN hijack
     if _TEST_GEN_RE.search(text):
         return TaskType.TEST_GENERATION
     if _DOC_GEN_RE.search(text):
@@ -84,5 +87,4 @@ def classify_developer_operation(
     if _CODE_GEN_RE.search(text) or has_target_files:
         return TaskType.CODE_GEN
 
-    # Ambiguous developer requests default safely to read-only repository analysis
     return TaskType.REPO_ANALYSIS
