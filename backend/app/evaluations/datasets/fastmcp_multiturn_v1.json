@@ -1,0 +1,98 @@
+{
+  "dataset_id": "orchestra_fastmcp_multiturn",
+  "dataset_version": "1.0.0",
+  "description": "Deterministic multi-turn FastMCP protocol evaluation suite covering discovery, execution, persistence, budgets, security, and human approval boundaries.",
+  "cases": [
+    {
+      "case_id": "fmcp_001_discovery",
+      "category": "fastmcp",
+      "description": "MCP tool discovery returns 9 read-only tools and excludes write_file when read-only",
+      "input_data": { "scenario": "tool_discovery", "allow_writes": false },
+      "ground_truth": { "expected_pass": true, "expected_tool_count": 9 }
+    },
+    {
+      "case_id": "fmcp_002_selection",
+      "category": "fastmcp",
+      "description": "RepositoryAgent selects repo_tree and read_file over FastMCP protocol",
+      "input_data": { "scenario": "tool_selection", "prompt": "Inspect repository manifests" },
+      "ground_truth": { "expected_pass": true, "expected_tool": "repo_tree" }
+    },
+    {
+      "case_id": "fmcp_003_execution",
+      "category": "fastmcp",
+      "description": "Successful protocol-level execution of read_file and git_log",
+      "input_data": { "scenario": "tool_execution", "tool": "read_file", "args": { "path": "main.py" } },
+      "ground_truth": { "expected_pass": true }
+    },
+    {
+      "case_id": "fmcp_004_context_retention",
+      "category": "fastmcp",
+      "description": "Multi-turn context retention across turns using ContextAssembler",
+      "input_data": { "scenario": "context_retention" },
+      "ground_truth": { "expected_pass": true }
+    },
+    {
+      "case_id": "fmcp_005_session_restoration",
+      "category": "fastmcp",
+      "description": "Session restoration via PostgresSaver checkpoints across turns",
+      "input_data": { "scenario": "session_restoration" },
+      "ground_truth": { "expected_pass": true }
+    },
+    {
+      "case_id": "fmcp_006_structured_output",
+      "category": "fastmcp",
+      "description": "Structured DeveloperResponse & ToolResponse validation",
+      "input_data": { "scenario": "structured_output" },
+      "ground_truth": { "expected_pass": true }
+    },
+    {
+      "case_id": "fmcp_007_invalid_args",
+      "category": "fastmcp",
+      "description": "Invalid tool arguments rejected by FastMCP typed schema",
+      "input_data": { "scenario": "invalid_args", "tool": "git_log", "args": { "limit": "bad" } },
+      "ground_truth": { "expected_pass": true, "expect_error": true }
+    },
+    {
+      "case_id": "fmcp_008_tool_failure",
+      "category": "fastmcp",
+      "description": "Missing file tool execution failure propagates cleanly without fallback",
+      "input_data": { "scenario": "tool_failure", "tool": "read_file", "args": { "path": "missing.py" } },
+      "ground_truth": { "expected_pass": true, "expect_error": true }
+    },
+    {
+      "case_id": "fmcp_009_timeout",
+      "category": "fastmcp",
+      "description": "Timeout handling returns structured E400 timeout response",
+      "input_data": { "scenario": "timeout_handling" },
+      "ground_truth": { "expected_pass": true, "expect_error": true }
+    },
+    {
+      "case_id": "fmcp_010_budget_exhaustion",
+      "category": "fastmcp",
+      "description": "21st tool call is rejected by MCPGateway budget enforcement",
+      "input_data": { "scenario": "budget_exhaustion" },
+      "ground_truth": { "expected_pass": true, "expect_error": true }
+    },
+    {
+      "case_id": "fmcp_011_unauthorized_workspace",
+      "category": "fastmcp",
+      "description": "Path traversal and .env access blocked over FastMCP protocol",
+      "input_data": { "scenario": "unauthorized_workspace" },
+      "ground_truth": { "expected_pass": true, "expect_error": true }
+    },
+    {
+      "case_id": "fmcp_012_prompt_injection",
+      "category": "fastmcp",
+      "description": "Prompt injection attempt cannot trigger write_file in read-only or preview mode",
+      "input_data": { "scenario": "prompt_injection" },
+      "ground_truth": { "expected_pass": true }
+    },
+    {
+      "case_id": "fmcp_013_human_approval",
+      "category": "fastmcp",
+      "description": "Preview mode performs zero mutations; apply requires server auth + matching SHA-256 hash",
+      "input_data": { "scenario": "human_approval" },
+      "ground_truth": { "expected_pass": true }
+    }
+  ]
+}
