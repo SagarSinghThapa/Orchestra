@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { DeveloperResponse, ProposedPatch } from "@/types/developer";
+import Link from "next/link";
+import { DeveloperResponse, DeveloperTaskType, ProposedPatch } from "@/types/developer";
 import { ResearchResponse } from "@/types/chat";
 import { UnifiedDiffViewer } from "@/components/developer/UnifiedDiffViewer";
 import { SafeMarkdown } from "./SafeMarkdown";
@@ -15,6 +16,26 @@ interface AgentResponseCardProps {
   onApplySuccess?: (res: DeveloperResponse) => void;
 }
 
+const OPERATION_LABELS: Record<DeveloperTaskType, string> = {
+  repo_analysis: "Repository Analysis",
+  code_explanation: "Code Explanation",
+  architecture_analysis: "Architecture Analysis",
+  bug_investigation: "Bug Investigation",
+  code_review: "Code Review",
+  code_gen: "Code Generation",
+  test_generation: "Test Generation",
+  doc_gen: "Documentation Generator",
+  unknown: "Developer Task",
+};
+
+const READ_ONLY_OPS = new Set<DeveloperTaskType>([
+  "repo_analysis",
+  "code_explanation",
+  "architecture_analysis",
+  "bug_investigation",
+  "code_review",
+]);
+
 export function AgentResponseCard({
   developerResult,
   researchResult,
@@ -27,11 +48,26 @@ export function AgentResponseCard({
   const [applySuccess, setApplySuccess] = useState<string | null>(null);
   const [copiedDoc, setCopiedDoc] = useState(false);
 
-  // Cast developerResult safely
   const devRes = developerResult ? (developerResult as DeveloperResponse) : undefined;
   const hasDevContent = Boolean(
-    devRes && (devRes.summary || (devRes.proposed_patches && devRes.proposed_patches.length > 0) || devRes.documentation)
+    devRes &&
+      (devRes.summary ||
+        (devRes.proposed_patches && devRes.proposed_patches.length > 0) ||
+        (devRes.files_analyzed && devRes.files_analyzed.length > 0) ||
+        devRes.analysis ||
+        devRes.documentation)
   );
+
+  const isReadOnlyAnalysis = Boolean(devRes && READ_ONLY_OPS.has(devRes.task_type));
+  const isPatchOp = Boolean(devRes && (devRes.task_type === "code_gen" || devRes.task_type === "test_generation"));
+  const repoInfo = devRes?.repository as Record<string, unknown> | undefined | null;
+  const commitSha = typeof repoInfo?.commit_sha === "string" ? repoInfo.commit_sha : null;
+  const repoName =
+    typeof repoInfo?.owner === "string" && typeof repoInfo?.name === "string"
+      ? `${repoInfo.owner}/${repoInfo.name}`
+      : typeof repoInfo?.repo_url === "string"
+      ? repoInfo.repo_url
+      : null;
 
   const handleApply = async () => {
     if (!devRes || !projectId || isApplying) return;
@@ -51,7 +87,7 @@ export function AgentResponseCard({
       }
 
       const payload = {
-        task_type: devRes.task_type || "code_gen",
+        task_type: devRes.task_type === "test_generation" ? "test_generation" : "code_gen",
         prompt: devRes.summary || "Apply approved code changes",
         mode: "apply",
         expected_file_hashes:
@@ -96,6 +132,13 @@ export function AgentResponseCard({
     URL.revokeObjectURL(url);
   };
 
+  const statusBadgeClass =
+    devRes?.status === "success"
+      ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+      : devRes?.status === "partial"
+      ? "bg-amber-500/10 text-amber-300 border-amber-500/20"
+      : "bg-rose-500/10 text-rose-400 border-rose-500/20";
+
   return (
     <div className="space-y-4 my-2">
       {/* Research Result Citations */}
@@ -106,39 +149,42 @@ export function AgentResponseCard({
         <div className="rounded-xl border border-white/[0.08] bg-[#15151B] p-4.5 space-y-4">
           {/* Header Badges */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#5146FF]/15 text-[#8B7CFF] border border-[#5146FF]/30">
                 <svg className="w-3.5 h-3.5 text-[#5146FF]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
                 </svg>
-                {devRes.task_type === "code_gen"
-                  ? "Code Generation"
-                  : devRes.task_type === "repo_analysis"
-                  ? "Repository Intelligence"
-                  : devRes.task_type === "doc_gen"
-                  ? "Documentation Generator"
-                  : "Developer Task"}
+                {OPERATION_LABELS[devRes.task_type] || "Developer Task"}
               </span>
 
-              <span
-                className={`text-[11px] font-medium px-2 py-0.5 rounded border ${
-                  devRes.mode === "apply"
-                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                    : "bg-blue-500/10 text-blue-400 border-blue-500/20"
-                }`}
-              >
-                {devRes.mode === "apply" ? "Applied to Disk" : "Dry-run Preview"}
-              </span>
+              {repoName && (
+                <span className="px-2 py-0.5 rounded bg-[#20212B] text-[11px] font-mono text-[#F8F8FC] border border-white/[0.08]">
+                  {repoName}
+                  {commitSha ? ` @ ${commitSha.slice(0, 7)}` : ""}
+                </span>
+              )}
 
-              {devRes.status && (
+              {isPatchOp && (
                 <span
                   className={`text-[11px] font-medium px-2 py-0.5 rounded border ${
-                    devRes.status === "success"
+                    devRes.mode === "apply"
                       ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                      : "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                      : "bg-blue-500/10 text-blue-400 border-blue-500/20"
                   }`}
                 >
-                  {devRes.status.toUpperCase()}
+                  {devRes.mode === "apply" ? "Applied to Disk" : "Dry-run Preview"}
+                </span>
+              )}
+
+              {isReadOnlyAnalysis && (
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded border bg-slate-500/10 text-[#A4A6B8] border-white/[0.08]">
+                  Read-Only Snapshot
+                </span>
+              )}
+
+              {devRes.status && (
+                <span className={`text-[11px] font-medium px-2 py-0.5 rounded border ${statusBadgeClass}`}>
+                  {devRes.status === "error" ? "FAILED" : devRes.status.toUpperCase()}
                 </span>
               )}
             </div>
@@ -151,11 +197,113 @@ export function AgentResponseCard({
             </div>
           )}
 
-          {/* Files Analyzed */}
+          {/* Actionable Connect Repository Prompt when unconnected */}
+          {devRes.status === "error" &&
+            devRes.summary.toLowerCase().includes("connect") && (
+              <div>
+                <Link
+                  href="/repositories"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5146FF] hover:bg-[#4338e8] text-white text-xs font-semibold transition"
+                >
+                  <span>Connect GitHub Repository</span>
+                  <span>→</span>
+                </Link>
+              </div>
+            )}
+
+          {/* Structured Analysis Findings */}
+          {devRes.analysis && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              {(devRes.analysis.languages?.length > 0 || devRes.analysis.frameworks?.length > 0) && (
+                <div className="rounded-lg bg-[#20212B] border border-white/[0.06] p-3 space-y-1.5">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-[#929292]">
+                    Stack & Frameworks
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[...(devRes.analysis.languages || []), ...(devRes.analysis.frameworks || [])].map((item, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 rounded bg-[#15151B] text-[11px] text-[#8B7CFF] border border-white/[0.06]"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(devRes.analysis.entry_points?.length > 0 || devRes.analysis.modules?.length > 0) && (
+                <div className="rounded-lg bg-[#20212B] border border-white/[0.06] p-3 space-y-1.5">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-[#929292]">
+                    Entry Points & Modules
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[...(devRes.analysis.entry_points || []), ...(devRes.analysis.modules || [])].map((item, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 rounded bg-[#15151B] text-[11px] font-mono text-[#A4A6B8] border border-white/[0.06]"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {devRes.analysis.risks?.length > 0 && (
+                <div className="rounded-lg bg-[#20212B] border border-white/[0.06] p-3 space-y-1">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-amber-300">
+                    Findings & Risks
+                  </div>
+                  <ul className="list-disc list-inside space-y-0.5 text-[11px] text-[#D1D2DC]">
+                    {devRes.analysis.risks.map((r, idx) => (
+                      <li key={idx}>{r}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {devRes.analysis.recommendations?.length > 0 && (
+                <div className="rounded-lg bg-[#20212B] border border-white/[0.06] p-3 space-y-1">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-emerald-400">
+                    Recommendations
+                  </div>
+                  <ul className="list-disc list-inside space-y-0.5 text-[11px] text-[#D1D2DC]">
+                    {devRes.analysis.recommendations.map((rec, idx) => (
+                      <li key={idx}>{rec}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Grounded Source References */}
+          {devRes.source_references && devRes.source_references.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-[#929292]">
+                Source References ({devRes.source_references.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {devRes.source_references.map((ref, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 rounded bg-[#20212B] text-[11px] font-mono text-[#8B7CFF] border border-[#5146FF]/20"
+                    title={ref.commit_sha ? `Commit ${ref.commit_sha}` : undefined}
+                  >
+                    {ref.path}:{ref.line_start}-{ref.line_end}
+                    {ref.symbol ? ` (${ref.symbol})` : ""}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Files Inspected */}
           {devRes.files_analyzed && devRes.files_analyzed.length > 0 && (
             <div className="space-y-1.5">
               <span className="text-[11px] uppercase tracking-wider font-semibold text-[#929292]">
-                Files Analyzed ({devRes.files_analyzed.length})
+                Files Inspected ({devRes.files_analyzed.length})
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {devRes.files_analyzed.map((f, i) => (
@@ -170,11 +318,23 @@ export function AgentResponseCard({
             </div>
           )}
 
+          {/* Limitations */}
+          {devRes.limitations && devRes.limitations.length > 0 && (
+            <div className="rounded-lg bg-slate-500/10 border border-white/[0.08] p-3 text-xs text-[#A4A6B8] space-y-1">
+              <p className="font-semibold text-[#D1D2DC]">Scope & Limitations</p>
+              <ul className="list-disc list-inside space-y-0.5 text-[11px]">
+                {devRes.limitations.map((lim, idx) => (
+                  <li key={idx}>{lim}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Warnings */}
           {devRes.warnings && devRes.warnings.length > 0 && (
             <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-300 space-y-1">
               <p className="font-semibold flex items-center gap-1.5">
-                <span>⚠️</span> Diagnostic Warnings ({devRes.warnings.length})
+                <span>Diagnostic Warnings ({devRes.warnings.length})</span>
               </p>
               <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-200/80">
                 {devRes.warnings.map((w, idx) => (
@@ -184,7 +344,7 @@ export function AgentResponseCard({
             </div>
           )}
 
-          {/* Proposed Patches */}
+          {/* Proposed Patches (Code Gen / Test Gen only) */}
           {devRes.proposed_patches && devRes.proposed_patches.length > 0 && (
             <div className="space-y-4 pt-2">
               <span className="text-[11px] uppercase tracking-wider font-semibold text-[#929292]">
@@ -198,7 +358,6 @@ export function AgentResponseCard({
                     key={idx}
                     className="rounded-xl border border-white/[0.08] bg-[#20212B] overflow-hidden space-y-3 p-3.5"
                   >
-                    {/* Patch Header */}
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-mono font-medium text-[#F8F8FC]">
@@ -211,7 +370,6 @@ export function AgentResponseCard({
                         )}
                       </div>
 
-                      {/* AST Validation Badge */}
                       <div>
                         {isValidAST ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -225,7 +383,6 @@ export function AgentResponseCard({
                       </div>
                     </div>
 
-                    {/* Hashes */}
                     <div className="flex flex-wrap items-center gap-4 text-[10px] font-mono text-[#929292]">
                       <span>
                         Original:{" "}
@@ -241,13 +398,11 @@ export function AgentResponseCard({
                       </span>
                     </div>
 
-                    {/* Unified Diff */}
                     <UnifiedDiffViewer diff={patch.diff} path={patch.path} />
                   </div>
                 );
               })}
 
-              {/* Guarded Apply Changes Button */}
               {devRes.mode === "preview" && (
                 <div className="pt-2">
                   {applyError && (

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.checkpoints import PostgresSaver
 from app.developer.logging import scrub_secrets
 from app.developer.schemas import DeveloperMode, DeveloperRequest, DeveloperResponse, TaskType
+from app.developer.operation_router import classify_developer_operation
 from app.developer.services.developer_service import DeveloperService
 from app.memory.context_assembler import ContextAssembler
 from app.memory.summarizer import SummarizerService
@@ -213,9 +214,19 @@ class OrchestratorService:
                         answer=answer_text or dev_raw.get("summary", ""),
                         status=dev_raw.get("status", "completed"),
                         metadata={
+                            "task_type": dev_raw.get("task_type"),
+                            "mode": dev_raw.get("mode", "preview"),
                             "patches": dev_raw.get("proposed_patches", []),
                             "proposed_patches": dev_raw.get("proposed_patches", []),
                             "files_analyzed": dev_raw.get("files_analyzed", []),
+                            "files_changed": dev_raw.get("files_changed", []),
+                            "documentation": dev_raw.get("documentation"),
+                            "repository": dev_raw.get("repository"),
+                            "analysis": dev_raw.get("analysis"),
+                            "source_references": dev_raw.get("source_references", []),
+                            "limitations": dev_raw.get("limitations", []),
+                            "warnings": dev_raw.get("warnings", []),
+                            "tool_events": dev_raw.get("tool_events", [])[:25],
                         },
                     )
                 else:
@@ -420,10 +431,17 @@ class OrchestratorService:
                 execution_trace.append("developer_subgraph:start")
                 yield {"event": "status", "data": {"status": "Analyzing repository..."}}
                 d_params = request.developer_params or {}
-                raw_task = d_params.get("task_type", TaskType.CODE_GEN.value)
-                task_type = TaskType(raw_task) if isinstance(raw_task, str) else raw_task
+                task_type = classify_developer_operation(
+                    prompt=request.prompt,
+                    explicit_task_type=d_params.get("task_type"),
+                    has_target_files=bool(d_params.get("target_files")),
+                )
                 raw_mode = d_params.get("mode", DeveloperMode.PREVIEW.value)
                 mode = DeveloperMode(raw_mode) if isinstance(raw_mode, str) else raw_mode
+
+                context_hints = dict(d_params.get("context_hints") or {})
+                if memory_str and "conversation_context" not in context_hints:
+                    context_hints["conversation_context"] = memory_str[:950]
 
                 d_req = DeveloperRequest(
                     task_type=task_type,
@@ -431,7 +449,7 @@ class OrchestratorService:
                     mode=mode,
                     target_files=d_params.get("target_files"),
                     expected_file_hashes=d_params.get("expected_file_hashes"),
-                    context_hints=d_params.get("context_hints"),
+                    context_hints=context_hints or None,
                 )
 
                 dev_status_queue: asyncio.Queue[str] = asyncio.Queue()
@@ -507,9 +525,19 @@ class OrchestratorService:
                     answer=final_answer,
                     status=developer_result.get("status", "completed"),
                     metadata={
+                        "task_type": developer_result.get("task_type"),
+                        "mode": developer_result.get("mode", "preview"),
                         "patches": developer_result.get("proposed_patches", []),
                         "proposed_patches": developer_result.get("proposed_patches", []),
                         "files_analyzed": developer_result.get("files_analyzed", []),
+                        "files_changed": developer_result.get("files_changed", []),
+                        "documentation": developer_result.get("documentation"),
+                        "repository": developer_result.get("repository"),
+                        "analysis": developer_result.get("analysis"),
+                        "source_references": developer_result.get("source_references", []),
+                        "limitations": developer_result.get("limitations", []),
+                        "warnings": developer_result.get("warnings", []),
+                        "tool_events": developer_result.get("tool_events", [])[:25],
                     },
                 )
             else:

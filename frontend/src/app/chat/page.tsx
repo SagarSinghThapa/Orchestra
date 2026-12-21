@@ -347,7 +347,8 @@ export default function ChatPage() {
         };
 
         if (options?.forced_intent === "developer") {
-          payload.developer_params = { task_type: "code_gen", mode: "preview" };
+          // Send domain/mode only; omit task_type so backend shared classifier routes accurately
+          payload.developer_params = { mode: "preview" };
         }
 
         await api.stream(
