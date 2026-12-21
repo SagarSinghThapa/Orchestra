@@ -51,7 +51,7 @@ class OrchestratorService:
         direct_qa_engine: Optional[DirectQAEngine] = None,
         context_assembler: Optional[ContextAssembler] = None,
         summarizer: Optional[SummarizerService] = None,
-        timeout_seconds: float = 60.0,
+        timeout_seconds: float = 75.0,
     ) -> None:
         self.db = db
         self.timeout_seconds = timeout_seconds
